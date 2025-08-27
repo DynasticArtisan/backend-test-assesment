@@ -8,10 +8,11 @@ class SongsController {
       const songs = await SongService.getRecommendedSongs(userId);
       res.json(songs);
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       res.status(500).json({
         success: false,
         error: 'Failed to load recommendations',
-        message: 'Please try again later',
+        message: errorMessage,
       });
     }
   }
