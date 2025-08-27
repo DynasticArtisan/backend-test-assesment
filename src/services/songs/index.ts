@@ -41,7 +41,7 @@ class SongsService {
     }
   }
 
-  private async getExternalRecommendations(): Promise<IRecommendation[]> {
+  async getExternalRecommendations(): Promise<IRecommendation[]> {
     try {
       const cached = await redis.get(REDIS_CACHE_KEYS.RECOMMENDATIONS);
       if (cached) {
@@ -66,7 +66,7 @@ class SongsService {
     }
   }
 
-  private async getSongsByIds(
+  async getSongsByIds(
     songIds: number[],
   ): Promise<SelectFromSong<'id' | 'genre' | 'artist'>[]> {
     try {
@@ -86,7 +86,7 @@ class SongsService {
     }
   }
 
-  private async getFavoriteGenreIds(userId: number): Promise<number[]> {
+  async getFavoriteGenreIds(userId: number): Promise<number[]> {
     try {
       const userGenres = await prisma.userGenre.findMany({
         where: { userId },
@@ -99,7 +99,7 @@ class SongsService {
     }
   }
 
-  private getSongLabel(
+  getSongLabel(
     isFavoriteGenre: boolean,
     recommendationScore: number,
   ): ISong['label'] {
