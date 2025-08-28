@@ -1,67 +1,65 @@
 import axios from 'axios';
 import { prisma } from '@src/db/index.js';
-import redis from '@src/redis.js';
 import { IRecommendation, ISong } from '@src/types/response.js';
 import { SelectFromSong } from '@src/types/songs.js';
-import { REDIS_CACHE_KEYS } from '@src/constants/index.js';
-import getSecondsUntilTime from '@src/utils/getSecondsUntilTime.js';
 
 class SongsService {
   async getRecommendedSongs(userId?: number): Promise<ISong[]> {
     try {
-      const recommendations = await this.getExternalRecommendations();
-    if (!recommendations.length) return [];
+      const recommendations = await this.getExternalRecommendations(userId);
+      if (!recommendations.length) return [];
 
-    const recommendedSongs = await this.getSongsByIds(
-      recommendations.map((r) => r.songId),
-    );
-    const songsMap = new Map(recommendedSongs.map((s) => [s.id, s]));
+      const recommendedSongs = await this.getSongsByIds(
+        recommendations.map((r) => r.songId),
+      );
+      const songsMap = new Map(recommendedSongs.map((s) => [s.id, s]));
 
-    const favoriteGenreIds = userId
-      ? await this.getFavoriteGenreIds(userId)
-      : [];
-    const favoriteGenresSet = new Set(favoriteGenreIds);
+      const favoriteGenres = userId
+        ? await this.getFavoriteGenreIds(userId)
+        : [];
+      const favoriteGenresSet = new Set(favoriteGenres);
 
-    return recommendations
-      .filter((rec) => songsMap.has(rec.songId))
-      .sort((rec1, rec2) => rec2.score - rec1.score)
-      .map((rec) => {
-        const { id, genre, artist } = songsMap.get(rec.songId);
-        const isFavoriteGenre = favoriteGenresSet.has(genre.id);
-        return {
-          id,
-          genre: { name: genre.name },
-          artist: { name: artist.name },
-          label: this.getSongLabel(isFavoriteGenre, rec.score),
-        };
-      });
+      return recommendations
+        .filter((rec) => songsMap.has(rec.songId))
+        .sort((rec1, rec2) => rec2.score - rec1.score)
+        .map((rec) => {
+          const { id, genre, artist } = songsMap.get(rec.songId);
+          const isFavoriteGenre = favoriteGenresSet.has(genre.id);
+          return {
+            id,
+            genre: { name: genre.name },
+            artist: { name: artist.name },
+            label: this.getSongLabel(isFavoriteGenre, rec.score),
+          };
+        });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Recommendation generation failed: ${errorMessage}`);
     }
   }
 
-  async getExternalRecommendations(): Promise<IRecommendation[]> {
+  async getExternalRecommendations(
+    userId?: number,
+  ): Promise<IRecommendation[]> {
     try {
-      const cached = await redis.get(REDIS_CACHE_KEYS.RECOMMENDATIONS);
-      if (cached) {
-        return JSON.parse(cached);
+      let externalUrl = process.env.EXTERNAL_RECOMMENDATIONS_URL;
+      if (!externalUrl) {
+        throw new Error(
+          `EXTERNAL_RECOMENDATIONS_URL environment variable is not configured`,
+        );
       }
 
-      const externalUrl = process.env.EXTERNAL_RECOMMENDATIONS_URL;
-      if(!externalUrl){
-        throw new Error(`EXTERNAL_RECOMENDATIONS_URL environment variable is not configured`);
+      if (userId) {
+        externalUrl += '?user_id=' + userId;
       }
-      
-      const { data } = await axios.get<IRecommendation[]>(externalUrl);
 
-      const refreshTime = process.env.EXTERNAL_RECOMMENDATIONS_REFRESH_TIME || '00:00';
-      const ttl = getSecondsUntilTime(refreshTime);
-      await redis.setex(REDIS_CACHE_KEYS.RECOMMENDATIONS, ttl, JSON.stringify(data));
+      const response = await axios.get<IRecommendation[]>(externalUrl);
 
-      return data;
+      return response.data;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`External recommendations unavailable: ${errorMessage}`);
     }
   }
@@ -81,7 +79,8 @@ class SongsService {
         },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Database error while retrieving songs: ${errorMessage}`);
     }
   }
@@ -94,8 +93,11 @@ class SongsService {
       });
       return userGenres.map((g) => g.genreId);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Failed to retrieve favorite genres for user ${userId}: ${errorMessage}`);
+      const errorMessage =
+        error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(
+        `Failed to retrieve favorite genres for user ${userId}: ${errorMessage}`,
+      );
     }
   }
 
